@@ -1,9 +1,15 @@
 # Homelab fork
 
-Experimental only. No Proton account has been tested for this fork.
-[homelab-iac #436](https://github.com/brentlopez/homelab-iac/issues/436) stays
-open until the throwaway-account tests below have results. Never use Brent's
-real account for this experiment.
+Experimental only. Brent authorized testing his real Proton account, limited
+to the calendar named **`protoxide test`**, on 2026-12-16. This supersedes the
+original throwaway-account plan. Other calendars may be discovered by count
+only; their events must never be read, written or logged. No invitations,
+email, IMAP, SMTP, CardDAV or Mail probes are authorized.
+
+**Authenticated testing is blocked by a discovery side effect in the supplied
+binary.** Discovery starts pollers for every calendar, including unrelated
+ones. The offline proof and limited listener results are below.
+[homelab-iac #436](https://github.com/brentlopez/homelab-iac/issues/436) remains open.
 
 ## Image and upstream sync
 
@@ -42,7 +48,8 @@ Flags precede the subcommand; `-caldav-host` defaults to `127.0.0.1` and
 ([main.go:317-357](https://github.com/mathewcsims/protoxide/blob/f332c8bf873d2cfa4314d4f155d1acc2b3af0e42/cmd/protoxide/main.go#L317-L357),
 [721-740](https://github.com/mathewcsims/protoxide/blob/f332c8bf873d2cfa4314d4f155d1acc2b3af0e42/cmd/protoxide/main.go#L721-L740)).
 
-After the separate throwaway-account login step, a container can use:
+After separately onboarding an account and resolving the isolation blocker
+below, a container can use:
 
 ```sh
 docker run --rm --name protoxide-test --read-only --cap-drop=ALL \
@@ -78,6 +85,13 @@ including message/contact event counts, in addition to its calendar poller
 [caldav.go:42-55](https://github.com/mathewcsims/protoxide/blob/f332c8bf873d2cfa4314d4f155d1acc2b3af0e42/caldav/caldav.go#L42-L55)).
 Actual Mail authorization remains untested. Do not call this a scoped token.
 
+Calendar discovery is not passive in this version. Even a Depth-1 PROPFIND
+requesting only display names reaches `ListCalendars`, which computes a CTag
+for every calendar. `cacheCTag` calls `cacheFor`, which restores any existing
+decrypted cache and starts a calendar poller. There is no calendar allowlist.
+Do not authenticate this binary against a real account under a one-calendar
+restriction until discovery is side-effect-free and background access is scoped.
+
 ## Session, CAPTCHA, and TOTP
 
 `-config-home /data` stores state under `/data/protoxide/`; otherwise the base
@@ -104,8 +118,10 @@ minutes and rejects challenges without the CAPTCHA method
 [main.go:416-444](https://github.com/mathewcsims/protoxide/blob/f332c8bf873d2cfa4314d4f155d1acc2b3af0e42/cmd/protoxide/main.go#L416-L444)).
 Use a local native binary and browser for onboarding; the distroless image has
 neither a browser nor a browser launcher. On macOS, use a dedicated
-`-config-home` for the test account and securely transfer only that test state
-to the runtime volume. No account onboarding is part of this setup.
+`-config-home` for the authorized test session and securely transfer only that
+state to the runtime volume. For this test Brent had already used
+`import-session` with a browser session, without a refresh token. Native
+password login, CAPTCHA and TOTP were not exercised in this test session.
 
 TOTP login prompts for a current code, posts it to `/auth/2fa`, and does not
 generate codes from a seed. Other second-factor modes are unsupported. The
@@ -125,44 +141,128 @@ There is a `DELETE /auth` library method, but no CLI logout command. Deleting
 ([protonmail/auth.go:370-384](https://github.com/mathewcsims/protoxide/blob/f332c8bf873d2cfa4314d4f155d1acc2b3af0e42/protonmail/auth.go#L370-L384),
 [main.go:296-314](https://github.com/mathewcsims/protoxide/blob/f332c8bf873d2cfa4314d4f155d1acc2b3af0e42/cmd/protoxide/main.go#L296-L314)).
 
-## Throwaway-account test plan, blocked on Brent
+## Test results, 2026-12-16
 
-No live results yet. Record dates, image SHA/digest, client versions, sanitized
-status codes and observed failures in #436. Never record passwords, tokens,
-TOTP seeds/codes, bridge passwords, or raw calendar payloads. Upstream already
-warns about recurrence exceptions, attendee round-tripping, and disabled crypto
-checks ([README.md:96-109](https://github.com/mathewcsims/protoxide/blob/f332c8bf873d2cfa4314d4f155d1acc2b3af0e42/README.md#L96-L109)).
+### Supplied setup and scope
 
-1. **Login:** use only the isolated free account and a fresh config home.
-   Complete CAPTCHA and TOTP interactively with masked secret handling; save
-   the generated bridge password separately. Record whether each challenge
-   occurred, and test an invalid TOTP code without recording its value.
-2. **Read and write:** discover calendars with PROPFIND, list/read the seeded
-   events, then create/update/delete disposable events via CalDAV. Verify each
-   change in Proton's web UI and reverse-direction sync back to the client.
-   Check wrong bridge credentials return 401.
-3. **Calendar semantics:** check recurring series and one-occurrence edits,
-   exceptions/deletions, all-day events, and events spanning daylight-saving
-   changes in two named time zones. Compare times/recurrences in both clients;
-   record failures rather than accepting a successful HTTP response as proof.
-4. **Unattended session:** keep the daemon running for at least seven days and
-   across an observed access-token refresh; if expiry is not reached, report
-   the measured lower bound only. Exercise restart and a temporary network
-   outage, then confirm persisted tokens still work without login. Check
-   whether the stored session permits read-only Mail/Contacts access using only
-   synthetic test-account data. Disabled listeners are not proof of denial.
-5. **Revocation:** identify and revoke the test bridge session in Proton's
-   account settings. Verify fresh upstream requests, refresh attempts, and a
-   restarted bridge fail. Distinguish stale cached reads from live access.
-   Stop the bridge and remove its test session/cache and client bridge password;
-   document what failed and any patch required before considering a real account.
+Native darwin/arm64 binary built with Go 1.27.4 at
+`1f1201a605119743bfc92d4d047036ab1a1499b1`, verified with `go version -m`.
+Build metadata reports `vcs.modified=false`. This was not a container test.
+Brent supplied an imported session and seeded `protoxide test` with events,
+including recurrence and another time zone. Credentials were available through
+`tools/pass.sh`, vault `Homelab`, item `homelab-iac protoxide`, fields `username`
+and `bridge_password`. Neither field was retrieved because preflight found the
+scope blocker before authentication. No real login password or TOTP was requested.
 
-### Brent's prerequisite checklist
+### Blocker reproduced offline
 
-1. Create a free Proton account for testing, not linked to the real account.
-2. Enable TOTP 2FA on it.
-3. Create one calendar with a few events, including one recurring event and one
-   in another time zone.
-4. Store username/password/TOTP secret in Proton Pass vault `Homelab`, item
-   `homelab-iac protoxide-test`, fields `username`, `password`, `totp`.
-5. Reply **"test account ready"** on #436. Do not paste credentials there.
+The call chain at the tested commit is:
+
+```text
+Depth-1 PROPFIND /caldav/calendars/ requesting displayname
+  third_party/go-webdav/caldav/server.go:408-425,587-607
+  -> caldav/caldav.go:316-342 ListCalendars
+  -> caldav/cache.go:287-303 cacheCTag for EVERY calendar
+  -> caldav/cache.go:98-120 cacheFor
+     -> loadCacheFromDisk for that calendar
+     -> go pollCalendar for that calendar
+  -> caldav/poller.go:22-62
+     -> GET /calendar/v1/{id}/modelevents/latest immediately
+     -> poll model events every 30 seconds
+     -> applyModelEvents can fetch/decrypt changed events or reload the calendar
+```
+
+Filtering discovered URLs in the client cannot prevent these background reads.
+Not asking for `getctag` does not help: the backend computes it before the
+WebDAV layer selects response properties. Finishing before the 30-second poll
+would depend on a timing race, not enforce the restriction.
+
+The characterization test [caldav/discovery_scope_test.go](caldav/discovery_scope_test.go)
+invokes the same CTag helper for two synthetic calendars, with a temporary
+empty config home and a local fake API. It observes an immediate model-event
+request for both the selected and unrelated calendar. The fake API refuses
+cursor seeding so no recurring poller remains. It never uses the imported
+session or contacts Proton.
+
+```sh
+go test -race -count=1 -run '^TestDiscoveryCTagStartsPoller$' -v ./caldav
+```
+
+Result: PASS, test body reported 0.00 seconds, package 1.452 seconds with the
+race detector. A pass **confirms the unsafe behavior**, not safe isolation.
+When isolation is implemented, replace this characterization with assertions
+that discovery causes no event/cache access and only the explicitly selected
+calendar can start polling. No application behavior was patched for this run.
+
+### Listener result and unrun cases
+
+The supplied binary ran briefly as a background child with these explicit flags:
+
+```sh
+protoxide -config-home "$TEST_CONFIG_HOME" \
+  -caldav-host 127.0.0.1 -caldav-port 8081 caldav
+```
+
+Apprise notification variables were unset. `lsof` confirmed its only TCP
+listener was `127.0.0.1:8081`. An unauthenticated Depth-0 PROPFIND to `/caldav/`
+returned **HTTP 401 in 0.000383 seconds**. The process was stopped with SIGTERM
+and reaped; port 8081 had no remaining listener. The 401 path returns before
+authentication or event-receiver registration, so this check made no account
+API requests. No credentials were printed or logged.
+
+| Check | Result |
+| --- | --- |
+| Loopback-only startup and missing-credential rejection | Passed; HTTP 401, 0.383 ms |
+| Authenticated discovery and other-calendar count | Not attempted; unsafe side effects |
+| Seeded event list/read, RRULE, TZID and times | Not tested |
+| Create, update time/title/description, delete and reread | Not tested |
+| Recurring event and all-day event create/delete | Not tested |
+| Proton web-app visibility | Not checked; no test mutations occurred |
+| Session lifetime and refresh | Untested; imported session has no refresh token |
+| Remote revocation | Untested; session deliberately retained for Brent |
+
+No test events were created, so none needed deletion. Seeded events were not
+read or modified. No other calendar's events were read, written or logged.
+
+### Mail and contact exposure
+
+No Mail or Contacts probes were made, and no IMAP/SMTP/CardDAV listener ran.
+The brief unauthenticated run logged only listener startup and missing
+credentials; it logged no core message/contact event activity. That absence
+does not prove an authenticated session lacks Mail access.
+
+As described above, the authentication code uses the account session and
+unlocks user/address keys without narrowing scope. On first authenticated
+CalDAV use, `cmd/protoxide/main.go:221-225` registers the shared core receiver.
+`events/events.go:22-54` polls core events every 30 seconds, and
+`caldav/caldav.go:42-55` logs message/contact counts. Actual Mail authorization
+remains untested and must not be inferred from disabled listeners.
+
+### Resume and cleanup
+
+1. Approve an isolation patch and rebuild before authenticated testing. Make
+   discovery free of cache/poller side effects and enforce the chosen calendar
+   for reads, writes and background activity. A client-only URL filter is not
+   sufficient.
+2. Discover metadata, require exactly one display-name match for `protoxide test`,
+   and report other calendars only by count. Read seeded events without changing
+   them; compare recurrence/time-zone fields across CalDAV reads.
+3. Create an invitation-free disposable event, update time/title/description,
+   delete it, and reread after each change. Also create/read/delete recurring
+   and all-day events. Compare fields, not just HTTP success. Immediate GETs
+   after PUT can reflect the submitted cache, so distinguish cached readback
+   from upstream round-trip and Proton UI confirmation.
+4. Ask Brent to spot-check the seeded recurring/time-zone events and absence
+   of disposable events in Proton. For this blocked run, only unchanged seed
+   state and absence of new events can be checked; CRUD was not exercised.
+5. After the spot-check, delete the retained local config directory and sign
+   out the imported session in **Proton Settings > Security > Sessions**, or
+   sign out the private window that supplied it. Do not merely close the window.
+   Remote revocation is separate from local deletion; its effectiveness has
+   not been tested here.
+
+The retained config home on this Mac is
+`/var/folders/nj/x2dsb_yx3d78kdy306yw5tsh0000gn/T/opencode/protoxide-test/config`.
+Its contents were not inspected or deleted. Keep it private; `auth.json` is
+encrypted session state, and any calendar cache files contain plaintext events.
+Renewing an expired session requires Brent; this run makes no lifetime claim.
