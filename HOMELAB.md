@@ -1,14 +1,17 @@
 # Homelab fork
 
-Experimental only. Brent authorized testing his real Proton account, limited
-to the calendar named **`protoxide test`**, on 2026-12-16. This supersedes the
-original throwaway-account plan. Other calendars may be discovered by count
-only; their events must never be read, written or logged. No invitations,
+Experimental only. On 2026-12-16 Brent authorized testing his real Proton
+account with **all-calendar reads allowed**, including background pollers and
+decrypted caches inside the private test config directory on his Mac. Writes
+are restricted to the unique calendar named **`protoxide test`**. Other
+calendars' event contents must never be printed or logged. No invitations,
 email, IMAP, SMTP, CardDAV or Mail probes are authorized.
 
-**Authenticated testing is blocked by a discovery side effect in the supplied
-binary.** Discovery starts pollers for every calendar, including unrelated
-ones. The offline proof and limited listener results are below.
+**Authenticated CalDAV CRUD, basic recurrence and all-day tests passed.**
+Cold-cache reads confirmed the writes and deletions against Proton, not just
+the submitted local cache. Time-zone interpretation still needs Brent's UI
+spot-check. The latest results below supersede the earlier isolation blocker
+for this explicitly approved test, not for one-calendar-only deployments.
 [homelab-iac #436](https://github.com/brentlopez/homelab-iac/issues/436) remains open.
 
 ## Image and upstream sync
@@ -48,8 +51,8 @@ Flags precede the subcommand; `-caldav-host` defaults to `127.0.0.1` and
 ([main.go:317-357](https://github.com/mathewcsims/protoxide/blob/f332c8bf873d2cfa4314d4f155d1acc2b3af0e42/cmd/protoxide/main.go#L317-L357),
 [721-740](https://github.com/mathewcsims/protoxide/blob/f332c8bf873d2cfa4314d4f155d1acc2b3af0e42/cmd/protoxide/main.go#L721-L740)).
 
-After separately onboarding an account and resolving the isolation blocker
-below, a container can use:
+After separately onboarding an account and accepting all-calendar background
+reads, or implementing isolation for a narrower scope, a container can use:
 
 ```sh
 docker run --rm --name protoxide-test --read-only --cap-drop=ALL \
@@ -141,7 +144,116 @@ There is a `DELETE /auth` library method, but no CLI logout command. Deleting
 ([protonmail/auth.go:370-384](https://github.com/mathewcsims/protoxide/blob/f332c8bf873d2cfa4314d4f155d1acc2b3af0e42/protonmail/auth.go#L370-L384),
 [main.go:296-314](https://github.com/mathewcsims/protoxide/blob/f332c8bf873d2cfa4314d4f155d1acc2b3af0e42/cmd/protoxide/main.go#L296-L314)).
 
-## Test results, 2026-12-16
+## Authenticated test results, 2026-12-16
+
+### Authorization and method
+
+Brent explicitly allowed all-calendar reads after the earlier blocked attempt.
+The same native darwin/arm64 binary at
+`1f1201a605119743bfc92d4d047036ab1a1499b1` was used without application patches.
+It ran only `caldav`, bound to `127.0.0.1:8081`, with the existing imported
+session and no refresh token. The username and bridge password reached the
+probe through `tools/pass.sh run` references to `Homelab/homelab-iac protoxide`.
+No login password or TOTP was requested. The homelab-iac checkout was not changed.
+
+PROPFIND selected exactly one calendar by display name, `protoxide test`.
+There were 15 other calendars; their names, IDs and event contents are not
+included in the results. Only the selected collection received explicit
+event requests. The binary could read other calendars through its pollers,
+as approved. Raw server stdout/stderr was consumed in memory and discarded,
+never printed or saved. The child environment excluded Apprise configuration
+and the probe credentials. No invitations, email or Mail/Contacts probes ran.
+
+The probe generated three unique UIDs and allowed PUT/DELETE only at those
+exact paths under the selected calendar. Payloads had no attendees, organizer,
+METHOD or alarms. Each successful PUT was followed by an immediate GET and
+field comparison. Each DELETE was followed by a collection REPORT.
+
+For upstream confirmation after every mutation, the probe stopped and reaped
+the bridge, moved only the selected calendar's cache to a backup name within
+the same private config directory, restarted, and read the collection again.
+This removed both the in-memory recent-write overlay and the active target
+disk cache. It did not delete or inspect other calendars' caches. Seven such
+backups remain inside the config directory pending cleanup.
+
+### Results and timings
+
+Times are client wall-clock seconds, including response-body reads. Cold
+REPORT timings include authentication and loading, but exclude process restart.
+
+| Operation | Mutation or initial read | Immediate readback | Cold REPORT |
+| --- | --- | --- | --- |
+| PROPFIND discovery | 207, 7.142 s | Unique target; 15 others | Not applicable |
+| Seeded event REPORT | 207, 1.573 s | 2 resources; 1 RRULE; 2 TZIDs | Seeds compared again at end |
+| Single event create | 201, 2.395 s | GET 200, 0.067 s | 207, 7.144 s; fields matched |
+| Single event update | 201, 1.888 s | GET 200, 0.072 s | 207, 7.419 s; changed fields matched |
+| Single event delete | 204, 0.561 s | REPORT 207, 0.074 s | 207, 3.929 s; absent |
+| Recurring event create | 201, 2.509 s | GET 200, 0.070 s | 207, 7.261 s; RRULE matched |
+| Recurring event delete | 204, 0.518 s | REPORT 207, 0.062 s | 207, 3.844 s; absent |
+| All-day event create | 201, 2.101 s | GET 200, 0.067 s | 207, 3.975 s; DATE fields matched |
+| All-day event delete | 204, 0.747 s | REPORT 207, 0.068 s | 207, 2.505 s; absent |
+| Final seed comparison | REPORT 207, 0.052 s | Original two resources unchanged | After final cold load |
+
+The single event update changed title, description, start and end. Its initial
+time was 2026-12-20 18:00–18:30 UTC; the update was 20:00–20:45 UTC. Cold reads
+preserved the supplied UID and all changed fields. The recurring event retained
+`RRULE:FREQ=DAILY;COUNT=3`. The all-day event retained
+`DTSTART;VALUE=DATE:20261220` and exclusive `DTEND;VALUE=DATE:20261221`.
+All three generated events were deleted, with absence confirmed by cold reads.
+The final collection exactly matched the original two href/ICS resources after
+newline normalization. No seeded event was written.
+
+The seeded recurring event exposed `RRULE:FREQ=DAILY`, with start/end on
+2027-01-13 at 06:00/06:30 and `TZID=America/Los_Angeles`. The other seed exposed
+2027-01-14 at 07:00/07:30, also with `TZID=America/Los_Angeles`. These fields
+were readable and unchanged at the end. Both returned the same TZID, so this
+does **not** establish preservation of the intended other-time-zone input.
+Brent must compare the original intended zone and wall times in Proton.
+No DST transition, recurrence exception or expanded occurrence test was run.
+
+No request failed and no authentication failure was detected during the run.
+One protocol discrepancy remains: updating an existing resource returned
+`201 Created`, not `204 No Content`. The bundled WebDAV server unconditionally
+returns 201 in its PUT handler. Data updated in place without a duplicate.
+The delete implementation also does not inspect per-entry sync results;
+this run's cold absence checks establish deletion for these three events,
+not correctness of every possible delete-error path.
+
+### Remaining proof and cleanup
+
+Mail reach and unattended session lifetime remain **untested**. Successful
+requests and restarts during this short run do not prove token refresh or
+long-term access. Native password login, CAPTCHA, TOTP and remote revocation
+remain untested. No Proton web UI was operated by the agent.
+
+1. In Proton, spot-check that `protoxide test` still contains the original
+   recurring and time-zone events, with their intended wall times and zone.
+   No event titled `protoxide test probe` or `protoxide test probe updated`
+   should remain, including the three-day series and all-day test on Dec 20.
+2. The bridge is stopped and reaped; `lsof` found no listener on port 8081.
+   Zero disposable resources remain. The config was deliberately retained
+   because Brent explicitly requested it. Treat the entire directory,
+   including the seven target-cache backups, as private decrypted data.
+3. After the spot-check, delete the whole config directory shown below and
+   revoke the imported session in Proton Settings > Security > Sessions,
+   or sign out its originating private browser session. Closing the window
+   alone is not sign-out. Local deletion does not revoke remote access.
+
+```text
+/var/folders/nj/x2dsb_yx3d78kdy306yw5tsh0000gn/T/opencode/protoxide-test/config
+```
+
+The local executable probe and sanitized timing ledger are `probe.py` and
+`probe-results.txt` beside that directory. They contain no credentials;
+the ledger contains only the selected test calendar's temporal fields and
+operation results. Account responses were not saved outside the config.
+Issue #436 remains open for the UI spot-check and the explicitly untested areas.
+
+## Earlier blocked test, 2026-12-16
+
+This historical attempt used the narrower one-calendar-read authorization.
+Its blocker was superseded for the live test above by Brent's all-calendar-read
+decision. The underlying discovery behavior has not been patched.
 
 ### Supplied setup and scope
 
@@ -238,7 +350,7 @@ CalDAV use, `cmd/protoxide/main.go:221-225` registers the shared core receiver.
 `caldav/caldav.go:42-55` logs message/contact counts. Actual Mail authorization
 remains untested and must not be inferred from disabled listeners.
 
-### Resume and cleanup
+### Earlier proposed resume and cleanup
 
 1. Approve an isolation patch and rebuild before authenticated testing. Make
    discovery free of cache/poller side effects and enforce the chosen calendar
