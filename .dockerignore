@@ -1,0 +1,7 @@
+# Only Go source and module metadata enter the build context. Never session data.
+**
+!*/
+!**/*.go
+!**/go.mod
+!**/go.sum
+!Dockerfile
